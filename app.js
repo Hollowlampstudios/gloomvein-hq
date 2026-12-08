@@ -1,7 +1,8 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=deaa6758-1795789052';
-import { todayStrip, platformCards, postsTable, accountsSection, manualList, manualPosts, totalsStrip, outreachSummary, outreachCards } from './render.js?v=deaa6758-1795789052';
-import { trendSnapshots, parseDuration, formatDuration, parseMultiplier, formatMultiplier, staleText, attachMessages } from './lib.js?v=deaa6758-1795789052';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=600b51f5-1796773737';
+import { todayStrip, platformCards, postsTable, accountsSection, manualList, manualPosts, totalsStrip, outreachSummary, outreachCards } from './render.js?v=600b51f5-1796773737';
+import { attachJobMessages, jobsSummary, jobCards, jobKey, todayIso, JOB_FILTERS } from './jobs.js?v=600b51f5-1796773737';
+import { trendSnapshots, parseDuration, formatDuration, parseMultiplier, formatMultiplier, staleText, attachMessages, formatSast } from './lib.js?v=600b51f5-1796773737';
 
 // Implicit flow: the link works even when it is opened on a different device from the one that asked for it.
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -14,6 +15,9 @@ const PROJECT_LINK = 'https://supabase.com/dashboard/project/lrbrvcucomiygzbmvlw
 let data = { snapshots: [], posts: [], statuses: [], accounts: [], kofi: [], totals: [], outreach: [] };
 let sortKey = 'newest';
 let outreachFilter = 'all';
+let jobFilter = 'review';
+let jobs = null; // null until loaded; the Jobs tab loads on its own so a problem there never blanks the dashboard
+const CONTACT = /^[^\s@]*@[^\s@]+\.[^\s@]+$/;
 
 async function load() {
   // The view does the week maths in the database: raw snapshots would be cut at 1000 rows (about 3.5 days).
@@ -35,6 +39,43 @@ async function load() {
   $('problem').hidden = true;
   data = { snapshots: trendSnapshots(trends.data), posts: posts.data, statuses: statuses.data, accounts: accounts.data, kofi: kofi.data, totals: totals.data, outreach: attachMessages(outreach.data, messages.data) };
   render();
+  loadJobs();
+}
+
+async function loadJobs() {
+  const [j, m] = await Promise.all([
+    sb.from('jobs').select('*').limit(2000),
+    sb.from('job_messages').select('*').limit(5000),
+  ]);
+  if (j.error || m.error) {
+    $('j-cards').innerHTML = `<p class="problem">Couldn't load the jobs (${(j.error ?? m.error).message}).</p>`;
+    return;
+  }
+  jobs = attachJobMessages(j.data, m.data);
+  renderJobs();
+}
+
+function renderJobs() {
+  if (!jobs) return;
+  const now = new Date();
+  $('j-summary').innerHTML = jobsSummary(jobs, now);
+  // Keep a half-typed note: don't redraw the cards while one of their fields has focus.
+  if (!$('j-cards').contains(document.activeElement)) $('j-cards').innerHTML = jobCards(jobs, jobFilter, now);
+  for (const b of document.querySelectorAll('[data-jfilter]')) b.classList.toggle('on', b.dataset.jfilter === jobFilter);
+  const line = (name, src, maxH) => {
+    const st = data.statuses.find((s) => s.source === src);
+    const stale = staleText(st, now, maxH * 3600e3);
+    return stale ? `${name}: ${stale}.` : `${name} ${formatSast(st.last_ok)}.`;
+  };
+  $('j-status').textContent = `${line('Job alerts read', 'job_alerts', 26)} ${line('Inbox checked', 'job_inbox', 3)} Both run on the PC, so they pause while it is off.`;
+}
+
+async function updateJob(key, fields, msg) {
+  if (msg) msg.textContent = 'Saving…';
+  const { error } = await sb.from('jobs').update(fields).eq('key', key);
+  if (msg) msg.textContent = error ? `Not saved: ${error.message}` : 'Saved.';
+  else if (error) alert(`Not saved: ${error.message}`);
+  if (!error) { document.activeElement?.blur(); loadJobs(); }
 }
 
 function showProblem(message) {
@@ -84,8 +125,9 @@ async function saveOutreach(e) {
 
 // Two views on one page: #outreach opens the tracker, anything else the dashboard (so a bookmark keeps its view).
 function showView() {
-  const view = location.hash === '#outreach' ? 'outreach' : 'dash';
+  const view = location.hash === '#outreach' ? 'outreach' : location.hash === '#jobs' ? 'jobs' : 'dash';
   $('view-outreach').hidden = view !== 'outreach';
+  $('view-jobs').hidden = view !== 'jobs';
   $('view-dash').hidden = view !== 'dash';
   for (const b of document.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === view);
 }
@@ -93,7 +135,7 @@ function showView() {
 function renderPosts() {
   $('posts').innerHTML = postsTable(data.posts, sortKey);
   for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => {
-  history.replaceState(null, '', b.dataset.view === 'outreach' ? '#outreach' : location.pathname);
+  history.replaceState(null, '', b.dataset.view === 'dash' ? location.pathname : `#${b.dataset.view}`);
   showView();
   scrollTo(0, 0);
 });
@@ -214,13 +256,57 @@ $('manual').addEventListener('submit', saveManual);
 $('m-list').addEventListener('click', onManualList);
 $('m-where').addEventListener('change', () => { $('m-group-label').hidden = $('m-where').value !== 'fb-group'; });
 for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => {
-  history.replaceState(null, '', b.dataset.view === 'outreach' ? '#outreach' : location.pathname);
+  history.replaceState(null, '', b.dataset.view === 'dash' ? location.pathname : `#${b.dataset.view}`);
   showView();
   scrollTo(0, 0);
 });
 window.addEventListener('hashchange', showView);
 for (const b of document.querySelectorAll('[data-ofilter]')) b.addEventListener('click', () => { outreachFilter = b.dataset.ofilter; document.activeElement?.blur(); renderOutreach(); });
 $('o-cards').addEventListener('submit', (e) => { if (e.target.matches('.o-form')) saveOutreach(e); });
+for (const b of document.querySelectorAll('[data-jfilter]')) b.addEventListener('click', () => { jobFilter = b.dataset.jfilter; document.activeElement?.blur(); renderJobs(); });
+$('j-cards').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  const job = b && jobs?.find((j) => j.key === b.closest('.job')?.dataset.key);
+  if (!job) return;
+  if (b.dataset.jcopy !== undefined) {
+    await navigator.clipboard.writeText(job.cover_note);
+    b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy cover note'; }, 1500);
+  } else if (b.dataset.jquick) {
+    const st = b.dataset.jquick;
+    updateJob(job.key, { status: st, ...(st === 'applied' && !job.applied_at ? { applied_at: todayIso() } : {}) });
+  } else if (b.dataset.jdelete !== undefined && confirm(`Delete "${job.title}"?`)) {
+    const { error } = await sb.from('jobs').delete().eq('key', job.key);
+    if (error) alert(`Not deleted: ${error.message}`); else loadJobs();
+  }
+});
+$('j-cards').addEventListener('submit', (e) => {
+  if (!e.target.matches('.j-form')) return;
+  e.preventDefault();
+  const f = e.target, msg = f.querySelector('.o-msg');
+  const contact = f.contact_email.value.trim().toLowerCase();
+  if (contact && !CONTACT.test(contact)) { msg.textContent = 'Contact: an email address, or @company.com'; return; }
+  const status = f.status.value;
+  updateJob(f.closest('.job').dataset.key, {
+    status,
+    applied_at: f.applied_at.value || (['applied', 'interview', 'offer'].includes(status) ? todayIso() : null),
+    contact_email: contact || null, next_step: f.next_step.value.trim() || null,
+    next_date: f.next_date.value || null, notes: f.notes.value.trim() || null,
+  }, msg);
+});
+$('j-add').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target, msg = $('j-add-msg');
+  const url = f.url.value.trim(), contact = f.contact_email.value.trim().toLowerCase();
+  if (contact && !CONTACT.test(contact)) { msg.textContent = 'Contact: an email address, or @company.com'; return; }
+  msg.textContent = 'Adding…';
+  const { error } = await sb.from('jobs').insert({
+    key: jobKey(f.title.value, f.company.value), title: f.title.value.trim(), company: f.company.value.trim() || null,
+    location: f.location.value.trim() || null, links: url ? [{ site: new URL(url).hostname.replace(/^www\./, ''), url }] : [],
+    contact_email: contact || null, origin: 'manual', status: 'saved', first_seen: todayIso(),
+  });
+  msg.textContent = error ? (error.code === '23505' ? 'That job is already on the list.' : `Not added: ${error.message}`) : 'Added.';
+  if (!error) { f.reset(); jobFilter = 'review'; loadJobs(); }
+});
 for (const b of document.querySelectorAll('[data-sort]')) b.addEventListener('click', () => { sortKey = b.dataset.sort; renderPosts(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) load(); });
 
