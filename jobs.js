@@ -1,7 +1,7 @@
 // Jobs tab (the Jobs button, #jobs): Georg's job hunt, filled by projects/income/tools/job_pipeline.py (07:00 alerts)
 // and job_hq_sync.py (the conversation with each job's contact, every 30 minutes). Same stone cards as Outreach.
-import { escapeHtml as e } from './render.js?v=600b51f5-1796773737';
-import { formatSast } from './lib.js?v=600b51f5-1796773737';
+import { escapeHtml as e } from './render.js?v=3bf70998-1796808810';
+import { formatSast } from './lib.js?v=3bf70998-1796808810';
 
 // The same key as job_pipeline.py norm()/key(), so a job added by hand matches the alert copy.
 export function norm(s) {

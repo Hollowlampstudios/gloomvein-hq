@@ -1,8 +1,8 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=600b51f5-1796773737';
-import { todayStrip, platformCards, postsTable, accountsSection, manualList, manualPosts, totalsStrip, outreachSummary, outreachCards } from './render.js?v=600b51f5-1796773737';
-import { attachJobMessages, jobsSummary, jobCards, jobKey, todayIso, JOB_FILTERS } from './jobs.js?v=600b51f5-1796773737';
-import { trendSnapshots, parseDuration, formatDuration, parseMultiplier, formatMultiplier, staleText, attachMessages, formatSast } from './lib.js?v=600b51f5-1796773737';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=3bf70998-1796808810';
+import { todayStrip, platformCards, postsTable, accountsSection, manualList, manualPosts, totalsStrip, outreachSummary, outreachCards } from './render.js?v=3bf70998-1796808810';
+import { attachJobMessages, jobsSummary, jobCards, jobKey, todayIso, JOB_FILTERS } from './jobs.js?v=3bf70998-1796808810';
+import { trendSnapshots, parseDuration, formatDuration, parseMultiplier, formatMultiplier, staleText, attachMessages, formatSast } from './lib.js?v=3bf70998-1796808810';
 
 // Implicit flow: the link works even when it is opened on a different device from the one that asked for it.
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
